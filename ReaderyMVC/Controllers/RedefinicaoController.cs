@@ -31,7 +31,7 @@ namespace ReaderyMVC.Controllers
 
             if(usuario == null)
             {
-                ViewBag.Erro = "E-mail não encontrado.";
+                ViewBag.Erro = "Se a conta existir, enviaremos instruções para redefinir a senha.";
                 return View("Index");
             }
 

@@ -78,6 +78,11 @@ document.addEventListener('keydown', ESC => {
     }
 });
 
+const token = document.querySelector(
+    '.form-edicao-perfil input[name="__RequestVerificationToken"]'
+).value;
+
+formData.append('__RequestVerificationToken', token);
 
 /**
  * GET: Carrega dados do perfil (Nome, Genero, Descricao, FotoURL) do C#

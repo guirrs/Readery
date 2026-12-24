@@ -54,6 +54,7 @@
 
             <div class="direita-perfil">
                 <form class="form-edicao-perfil">
+                    @Html.AntiForgeryToken()
                     <div class="formulario">
                         <label for="name" class="titulo-input" name="AlterarNomeUser">Nome</label>
                         <input type="text" id="nome-usuario" name="Nome" class="campo-input"

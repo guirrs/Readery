@@ -33,7 +33,7 @@ namespace Readery.Services
                 EnableSsl = true,
                 Credentials = new NetworkCredential(
                     "readery3@gmail.com",
-                    MandarEmail.ENV.senha
+                    Environment.GetEnvironmentVariable("SENHAEMAIL")
                 )
             };
 

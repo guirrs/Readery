@@ -34,6 +34,9 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<Usuario> Usuarios { get; set; }
 
+    public DbSet<TokenRedefinicaoSenha> TokensRedefinicaoSenha =>
+    Set<TokenRedefinicaoSenha>();
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         => optionsBuilder.UseSqlServer("Name=ConnectionStrings:ConexaoPadrao");
 
@@ -212,7 +215,8 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.Email).HasMaxLength(150);
             entity.Property(e => e.FotoURL).HasMaxLength(500);
             entity.Property(e => e.Nome).HasMaxLength(100);
-            entity.Property(e => e.SenhaHash).HasMaxLength(32);
+            entity.Property(e => e.SenhaHash).HasMaxLength(500);
+            entity.Property(e => e.SenhaHashLegado).HasMaxLength(32);
             entity.Property(e => e.Genero).HasMaxLength(20);
             entity.Property(e => e.Descricao).HasMaxLength(1000);
         });
