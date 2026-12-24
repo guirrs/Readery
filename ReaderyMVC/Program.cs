@@ -1,15 +1,41 @@
+using System.Threading.RateLimiting;
+using DotNetEnv;
 using Microsoft.EntityFrameworkCore;
 using ReaderyMVC.Data;
+using ReaderyMVC.Models;
+
+Env.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-builder.Services.AddControllersWithViews();
+string connectionString = Environment.GetEnvironmentVariable("CONEXAOPADRAO");
 
-builder.Services.AddDbContext<ReaderyMVC.Data.AppDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("ConexaoPadrao")));
+// Add services to the container.
+builder.Services.AddControllersWithViews(options =>
+{
+    options.Filters.Add(
+        new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute());
+});
+
+builder.Services.AddRateLimiter(options => 
+options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
+    context.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+    _ => new FixedWindowRateLimiterOptions
+    {
+        PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+    }))
+);
+
+builder.Services.AddDbContext<ReaderyMVC.Data.AppDbContext>(options => options.UseSqlServer(connectionString));
 
 builder.Services.AddSession();
+
+builder.Services.AddScoped<
+    Microsoft.AspNetCore.Identity.IPasswordHasher<Usuario>,
+    Microsoft.AspNetCore.Identity.PasswordHasher<Usuario>>();
 
 var app = builder.Build();
 app.UseSession();
@@ -25,6 +51,7 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseRouting();
+app.UseRateLimiter();
 
 app.UseAuthorization();
 

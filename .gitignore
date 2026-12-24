@@ -1,0 +1,23 @@
+# Build do .NET
+/ReaderyMVC/bin/
+/ReaderyMVC/obj/
+
+# Segredos locais
+/ReaderyMVC/.env
+/ReaderyMVC/.env.*
+!/ReaderyMVC/.env.example
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# JetBrains Rider
+.idea/
+
+# Logs
+*.log
+
+# Arquivos do sistema
+.DS_Store
+Thumbs.db

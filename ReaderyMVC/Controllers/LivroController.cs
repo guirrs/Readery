@@ -1,25 +1,25 @@
-
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Identity.Client;
-using NuGet.Protocol.Plugins;
 using ReaderyMVC.Data;
 using ReaderyMVC.Models;
+using ReaderyMVC.Services;
 
 namespace ReaderyMVC.Controllers
 {
     public class LivroController : Controller
     {
         private readonly AppDbContext _context;
+        private readonly IPasswordHasher<Usuario> _passwordHasher;
 
-        public LivroController(AppDbContext context)
+        public LivroController(AppDbContext context, IPasswordHasher<Usuario> passwordHasher)
         {
             _context = context;
+            _passwordHasher = passwordHasher;
         }
 
-        public IActionResult Index(string? busca = null, string? buscacard = null)
+        public async Task<IActionResult> Index(string? busca = null, string? buscacard = null)
         {
-
             int? usuarioId = HttpContext.Session.GetInt32("UsuarioId");
 
             if (usuarioId == null)
@@ -27,31 +27,39 @@ namespace ReaderyMVC.Controllers
                 return RedirectToAction("Index", "Login");
             }
 
-            var usuario = _context.Usuarios.FirstOrDefault(u => u.IdUsuario == usuarioId);
+            var usuario = await _context.Usuarios
+                .FirstOrDefaultAsync(u => u.IdUsuario == usuarioId);
+
+            if (usuario == null)
+            {
+                return RedirectToAction("Index", "Login");
+            }
 
             var todosOsLivrinhos = _context.Livros.AsQueryable();
             var avaliacaousuario = _context.Avaliacaos.AsQueryable();
-            var estanteCompleta = _context.Estantes.Include(a => a.Status).Include(e => e.Livro).ThenInclude(l => l.Generos).AsQueryable();
-
-
+            var estanteCompleta = _context.Estantes
+                .Include(a => a.Status)
+                .Include(e => e.Livro)
+                .ThenInclude(l => l.Generos)
+                .AsQueryable();
 
             if (!string.IsNullOrWhiteSpace(busca))
             {
                 string termoBuscaLower = busca.ToLower();
-                todosOsLivrinhos = todosOsLivrinhos.Where(livro => livro.Titulo.ToLower().Contains(termoBuscaLower));
+                todosOsLivrinhos = todosOsLivrinhos
+                    .Where(livro => livro.Titulo.ToLower().Contains(termoBuscaLower));
             }
-
-            // if(!string.IsNullOrWhiteSpace(buscacard))
-            // {
-            //     string termoBuscaCardLower = buscacard.ToLower();
-            //     estanteCompleta = estanteCompleta.Where(e => e.Titulo.ToLower().Contains(estanteCompleta));
-            // }
 
             LivroEstanteViewModel viewModel = new LivroEstanteViewModel
             {
-                Livros = todosOsLivrinhos.Where(liv => liv.UsuarioId == null || liv.UsuarioId == usuarioId).OrderBy(l => l.Titulo).ToList(),
-                Estantes = estanteCompleta.Where(e => e.UsuarioId == usuarioId).ToList(),
-                Avaliacaos = avaliacaousuario.ToList(),
+                Livros = await todosOsLivrinhos
+                    .Where(liv => liv.UsuarioId == null || liv.UsuarioId == usuarioId)
+                    .OrderBy(l => l.Titulo)
+                    .ToListAsync(),
+                Estantes = await estanteCompleta
+                    .Where(e => e.UsuarioId == usuarioId)
+                    .ToListAsync(),
+                Avaliacaos = await avaliacaousuario.ToListAsync(),
                 BuscaCard = buscacard,
                 Busca = busca
             };
@@ -60,71 +68,98 @@ namespace ReaderyMVC.Controllers
         }
 
         [HttpPost]
-        public IActionResult Criar(string titulo, string autor, string genero, string sinopse, int numpaginas, IFormFile capaurl)
+        public async Task<IActionResult> Criar(string titulo, string autor, string genero, string sinopse, int numpaginas, IFormFile capaurl)
         {
-
-            int? usuarioId = HttpContext.Session.GetInt32("UsuarioId");
-
-            if (usuarioId == null)
-            {
+            var usuarioId = HttpContext.Session.GetInt32("UsuarioId");
+            if (usuarioId is null)
                 return RedirectToAction("Index", "Login");
-            }
 
-            var usuario = _context.Usuarios.FirstOrDefault(u => u.IdUsuario == usuarioId);
-
-            var autores = _context.Autors.FirstOrDefault(a => a.NomeAutor.ToLower() == autor.ToLower());
-            var generoliterario = _context.Generos.FirstOrDefault(g => g.NomeGenero.ToLower() == genero.ToLower());
-
-            if (string.IsNullOrWhiteSpace(titulo) || string.IsNullOrWhiteSpace(sinopse) ||
-                string.IsNullOrWhiteSpace(autor) || string.IsNullOrWhiteSpace(genero))
+            if (string.IsNullOrWhiteSpace(titulo) ||
+                string.IsNullOrWhiteSpace(autor) ||
+                string.IsNullOrWhiteSpace(genero) ||
+                string.IsNullOrWhiteSpace(sinopse))
             {
-                ViewBag.Erro = "Preencha todos os campos";
+                ViewBag.Erro = "Preencha todos os campos.";
                 return View("Index");
             }
 
             if (numpaginas <= 0)
             {
-
+                ViewBag.Erro = "O número de páginas deve ser maior que zero.";
                 return View("Index");
             }
 
-            if (autores == null)
+            var usuario = await _context.Usuarios.FindAsync(usuarioId.Value);
+            if (usuario is null)
+                return RedirectToAction("Index", "Login");
+
+            var autorRegistro = await _context.Autors
+                .FirstOrDefaultAsync(a => a.NomeAutor == autor);
+
+            if (autorRegistro is null)
             {
-                autores = new Autor
-                {
-                    NomeAutor = autor
-                };
+                autorRegistro = new Autor { NomeAutor = autor.Trim() };
+                _context.Autors.Add(autorRegistro);
             }
 
-            Livro livro = new Livro
+            var generoRegistro = await _context.Generos
+                .FirstOrDefaultAsync(g => g.NomeGenero == genero);
+
+            if (generoRegistro is null)
             {
-                Titulo = titulo,
-                Sinopse = sinopse,
+                ViewBag.Erro = "Gênero não encontrado.";
+                return View("Index");
+            }
+
+            byte[]? capaBytes = null;
+
+            if (capaurl is { Length: > 0 })
+            {
+                const long limiteBytes = 5 * 1024 * 1024;
+
+                if (capaurl.Length > limiteBytes)
+                {
+                    ViewBag.Erro = "A imagem deve ter no máximo 5 MB.";
+                    return View("Index");
+                }
+
+                const long limiteCapa = 5 * 1024 * 1024; // 5 MB
+
+                if (capaurl is not null && capaurl.Length > 0)
+                {
+                    if (!await ValidadorImagem.EhImagemValida(capaurl, limiteCapa))
+                    {
+                        ViewBag.Erro = "Envie uma imagem PNG ou JPEG válida, de até 5 MB.";
+                        return View("Index");
+                    }
+
+                    using var ms = new MemoryStream();
+                    await capaurl.CopyToAsync(ms);
+                    capaBytes = ms.ToArray();
+                }
+            }
+
+            var livro = new Livro
+            {
+                Titulo = titulo.Trim(),
+                Sinopse = sinopse.Trim(),
                 NumPaginas = numpaginas,
                 UsuarioId = usuario.IdUsuario,
-                EditoraId = 1
-
+                EditoraId = 1,
+                CapaURL = capaBytes
             };
 
-            using (var ms = new MemoryStream())
-            {
-                capaurl.CopyTo(ms);
-                livro.CapaURL = ms.ToArray();
-            }
-
-            livro.Generos.Add(generoliterario);
-            livro.Autors.Add(autores);
-
-
+            livro.Generos.Add(generoRegistro);
+            livro.Autors.Add(autorRegistro);
 
             _context.Livros.Add(livro);
-            _context.SaveChanges();
+            await _context.SaveChangesAsync();
 
             return RedirectToAction("Index");
         }
 
         [HttpPost]
-        public IActionResult CriarCard(int livroid)
+        public async Task<IActionResult> CriarCard(int livroid)
         {
             int? usuarioId = HttpContext.Session.GetInt32("UsuarioId");
 
@@ -133,9 +168,16 @@ namespace ReaderyMVC.Controllers
                 return RedirectToAction("Index", "Login");
             }
 
-            var usuario = _context.Usuarios.FirstOrDefault(u => u.IdUsuario == usuarioId);
+            var usuario = await _context.Usuarios
+                .FirstOrDefaultAsync(u => u.IdUsuario == usuarioId);
 
-            var idlivro = _context.Livros.FirstOrDefault(u => u.IdLivro == livroid);
+            var idlivro = await _context.Livros
+                .FirstOrDefaultAsync(u => u.IdLivro == livroid);
+
+            if (usuario == null || idlivro == null)
+            {
+                return NotFound();
+            }
 
             Estante estante = new Estante
             {
@@ -154,15 +196,20 @@ namespace ReaderyMVC.Controllers
 
             _context.Estantes.Add(estante);
             _context.Avaliacaos.Add(avaliacao);
-            _context.SaveChanges();
+            await _context.SaveChangesAsync();
 
             return RedirectToAction("Index");
         }
 
         [HttpPost]
-        public IActionResult Excluir(int id)
+        public async Task<IActionResult> Excluir(int id)
         {
-            var estante = _context.Estantes.FirstOrDefault(e => e.IdEstante == id);
+            var usuarioId = HttpContext.Session.GetInt32("UsuarioId");
+            if (usuarioId is null)
+                return RedirectToAction("Index", "Login");
+
+            var estante = await _context.Estantes
+                .FirstOrDefaultAsync(e => e.IdEstante == id && e.UsuarioId == usuarioId);
 
             if (estante == null)
             {
@@ -170,15 +217,22 @@ namespace ReaderyMVC.Controllers
             }
 
             _context.Estantes.Remove(estante);
-            _context.SaveChanges();
+            await _context.SaveChangesAsync();
 
             return RedirectToAction("Index", "Livro");
         }
 
         [HttpPost]
-        public IActionResult ExcluirLivro(int livroId)
+        public async Task<IActionResult> ExcluirLivro(int livroId)
         {
-            var livroParaExcluir = _context.Livros.Include(l => l.Autors).Include(g => g.Generos).FirstOrDefault(l => l.IdLivro == livroId);
+            var usuarioId = HttpContext.Session.GetInt32("UsuarioId");
+            if (usuarioId is null)
+                return RedirectToAction("Index", "Login");
+
+            var livroParaExcluir = await _context.Livros
+                .Include(l => l.Autors)
+                .Include(g => g.Generos)
+                .FirstOrDefaultAsync(l => l.IdLivro == livroId && l.UsuarioId == usuarioId);
 
             if (livroParaExcluir == null)
             {
@@ -188,21 +242,24 @@ namespace ReaderyMVC.Controllers
             livroParaExcluir.Autors.Clear();
             livroParaExcluir.Generos.Clear();
 
-            var avaliacoes = _context.Avaliacaos.Where(a => a.LivroId == livroId).ToList();
+            var avaliacoes = await _context.Avaliacaos
+                .Where(a => a.LivroId == livroId)
+                .ToListAsync();
             _context.Avaliacaos.RemoveRange(avaliacoes);
 
-            var estantes = _context.Estantes.Where(e => e.LivroId == livroId).ToList();
+            var estantes = await _context.Estantes
+                .Where(e => e.LivroId == livroId)
+                .ToListAsync();
             _context.Estantes.RemoveRange(estantes);
 
             _context.Livros.Remove(livroParaExcluir);
-            _context.SaveChanges();
+            await _context.SaveChangesAsync();
 
             return RedirectToAction("Index", "Livro");
         }
 
-
         [HttpGet]
-        public IActionResult Editar(int id)
+        public async Task<IActionResult> Editar(int id)
         {
             int? usuarioId = HttpContext.Session.GetInt32("UsuarioId");
 
@@ -211,13 +268,18 @@ namespace ReaderyMVC.Controllers
                 return RedirectToAction("Index", "Login");
             }
 
-            var livrosEstante = _context.Estantes.Include(l => l.Livro).Include(e => e.Status).FirstOrDefault(l => l.IdEstante == id);
-            var Avaliacao = _context.Avaliacaos.FirstOrDefault(a => a.LivroId == livrosEstante.LivroId);
+            var livrosEstante = await _context.Estantes
+                .Include(l => l.Livro)
+                .Include(e => e.Status)
+                .FirstOrDefaultAsync(l => l.IdEstante == id && l.UsuarioId == usuarioId);
 
             if (livrosEstante == null)
             {
                 return NotFound();
             }
+
+            var avaliacao = await _context.Avaliacaos
+                .FirstOrDefaultAsync(a => a.LivroId == livrosEstante.LivroId && a.UsuarioId == usuarioId);
 
             EditarEstanteViewModel vm = new EditarEstanteViewModel
             {
@@ -225,24 +287,24 @@ namespace ReaderyMVC.Controllers
                 IdLivro = livrosEstante.LivroId,
                 PaginaAtual = livrosEstante.PaginaAtual,
                 IdStatus = livrosEstante.StatusId,
-                IdAvaliacao = Avaliacao.IdAvaliacao,
-                Nota = Avaliacao.Nota,
-                DataAvaliacao = Avaliacao.DataAvaliacao,
+                IdAvaliacao = avaliacao?.IdAvaliacao ?? 0,
+                Nota = avaliacao?.Nota ?? 0,
+                DataAvaliacao = avaliacao?.DataAvaliacao ?? DateTime.UtcNow,
                 UsuarioId = livrosEstante.UsuarioId,
-                Comentario = Avaliacao.Comentario,
+                Comentario = avaliacao?.Comentario,
                 Titulo = livrosEstante.Livro.Titulo,
                 CapaURL = livrosEstante.Livro.CapaURL,
 
-                Estados = _context.EstadoLeituras.ToList(),
-                Avaliars = _context.Avaliacaos.ToList(),
-                Estantes = _context.Estantes.ToList()
+                Estados = await _context.EstadoLeituras.ToListAsync(),
+                Avaliars = await _context.Avaliacaos.ToListAsync(),
+                Estantes = await _context.Estantes.ToListAsync()
             };
 
             return View("Editar", vm);
         }
 
         [HttpPost]
-        public IActionResult Editar(EditarEstanteViewModel vm)
+        public async Task<IActionResult> Editar(EditarEstanteViewModel vm)
         {
             int? usuarioId = HttpContext.Session.GetInt32("UsuarioId");
 
@@ -251,70 +313,94 @@ namespace ReaderyMVC.Controllers
                 return RedirectToAction("Index", "Login");
             }
 
-            var livrosEstante = _context.Estantes.Include(l => l.Livro).FirstOrDefault(e => e.IdEstante == vm.IdEstante);
-            var Avaliacao = _context.Avaliacaos.FirstOrDefault(a => a.LivroId == livrosEstante.LivroId);
+            var livrosEstante = await _context.Estantes
+                .Include(l => l.Livro)
+                .FirstOrDefaultAsync(e => e.IdEstante == vm.IdEstante && usuarioId == e.UsuarioId);
 
             if (livrosEstante == null)
             {
                 return NotFound();
             }
 
+            var avaliacao = await _context.Avaliacaos
+                .FirstOrDefaultAsync(a => a.LivroId == livrosEstante.LivroId);
+
             livrosEstante.PaginaAtual = vm.PaginaAtual;
             livrosEstante.StatusId = vm.IdStatus;
-            Avaliacao.Nota = vm.Nota;
-            Avaliacao.Comentario = vm.Comentario;
-            Avaliacao.DataAvaliacao = vm.DataAvaliacao;
 
-            _context.SaveChanges();
+            if (avaliacao != null)
+            {
+                avaliacao.Nota = vm.Nota;
+                avaliacao.Comentario = vm.Comentario;
+                avaliacao.DataAvaliacao = vm.DataAvaliacao;
+            }
+
+            await _context.SaveChangesAsync();
 
             return RedirectToAction("Index");
         }
 
         [HttpPost]
-        public IActionResult EditarFoto(IFormFile capafile, int IdLivro)
+        public async Task<IActionResult> EditarFoto(IFormFile capafile, int IdLivro)
         {
             int? usuarioId = HttpContext.Session.GetInt32("UsuarioId");
-
 
             if (usuarioId == null)
             {
                 return RedirectToAction("Index", "Login");
             }
 
-            var livro = _context.Livros.FirstOrDefault(e => e.IdLivro == IdLivro);
+            var livro = await _context.Livros
+                .FirstOrDefaultAsync(e => e.IdLivro == IdLivro && e.UsuarioId == usuarioId);
 
-            using (var ms = new MemoryStream())
+            if (livro == null)
             {
-                capafile.CopyTo(ms);
-                livro.CapaURL = ms.ToArray();
-                _context.SaveChanges();
+                return NotFound();
             }
 
-            var estante = _context.Estantes.FirstOrDefault(e => e.LivroId == IdLivro && e.UsuarioId == usuarioId);
+            var estante = await _context.Estantes
+                .FirstOrDefaultAsync(e => e.LivroId == IdLivro && e.UsuarioId == usuarioId);
+
+            const long limiteCapa = 5 * 1024 * 1024; // 5 MB
+
+            if (capafile is null || capafile.Length == 0 || !await ValidadorImagem.EhImagemValida(capafile, limiteCapa))
+            {
+                TempData["Erro"] = "Envie uma imagem PNG ou JPEG válida, de até 5 MB.";
+
+                if (estante != null)
+                {
+                    return RedirectToAction("Editar", new { id = estante.IdEstante });
+                }
+
+                return RedirectToAction("Index");
+            }
+
+            using var ms = new MemoryStream();
+            await capafile.CopyToAsync(ms);
+            livro.CapaURL = ms.ToArray();
+
+            await _context.SaveChangesAsync();
 
             if (estante != null)
             {
                 return RedirectToAction("Editar", new { id = estante.IdEstante });
             }
 
-            _context.SaveChanges();
-
             return RedirectToAction("Index");
         }
 
         [HttpGet]
-        public IActionResult BuscarPerfil()
+        public async Task<IActionResult> BuscarPerfil()
         {
             int? usuarioId = HttpContext.Session.GetInt32("UsuarioId");
 
-            // Se nao estiver logado, retorna nulo (depende da sessao real)
             if (usuarioId == null)
             {
                 return Json(null);
             }
 
-            var usuario = _context.Usuarios.FirstOrDefault
-                (u => u.IdUsuario == usuarioId);
+            var usuario = await _context.Usuarios
+                .FirstOrDefaultAsync(u => u.IdUsuario == usuarioId);
 
             if (usuario == null)
             {
@@ -324,56 +410,58 @@ namespace ReaderyMVC.Controllers
             var viewModel = new PerfilViewModel
             {
                 Nome = usuario.Nome,
-                Genero = usuario.Genero, // OK: Sincronizado com DB
-                Descricao = usuario.Descricao, // OK: Sincronizado com DB
+                Genero = usuario.Genero,
+                Descricao = usuario.Descricao,
                 FotoURL = usuario.FotoURL
             };
 
             return Json(viewModel);
         }
 
-        //* POST – MODAL
         [HttpPost]
-        public IActionResult AtualizarPerfil(PerfilViewModel model)
+        public async Task<IActionResult> AtualizarPerfil(PerfilViewModel model)
         {
-            // Pega o ID da sessao
             int? usuarioId = HttpContext.Session.GetInt32("UsuarioId");
 
-            // Se nao tiver ID (sem mock), manda pra tela de login
             if (usuarioId == null)
             {
                 return RedirectToAction("Index", "Login");
             }
 
-            var usuario = _context.Usuarios.FirstOrDefault
-                (u => u.IdUsuario == usuarioId);
+            var usuario = await _context.Usuarios
+                .FirstOrDefaultAsync(u => u.IdUsuario == usuarioId);
 
             if (usuario == null)
             {
                 return RedirectToAction("Index", "Login");
             }
 
-            // --- APLICACAO DAS ALTERACOES ---
             usuario.Nome = model.Nome;
-            usuario.Genero = model.Genero; // OK: Sincronizado com DB
-            usuario.Descricao = model.Descricao; // OK: Sincronizado com DB
+            usuario.Genero = model.Genero;
+            usuario.Descricao = model.Descricao;
 
-            // Logica de foto
-            if (model.Foto != null && model.Foto.Length > 0)
+            const long limiteFoto = 2 * 1024 * 1024; // 2 MB
+
+            if (model.Foto is not null && model.Foto.Length > 0)
             {
-                using (var ms = new MemoryStream())
+                if (!await ValidadorImagem.EhImagemValida(model.Foto, limiteFoto))
                 {
-                    model.Foto.CopyTo(ms);
-                    usuario.FotoURL = Convert.ToBase64String(ms.ToArray());
+                    ModelState.AddModelError(
+                        "Foto",
+                        "Envie uma imagem PNG ou JPEG válida, de até 2 MB.");
+
+                    return BadRequest(ModelState);
                 }
+
+                using var ms = new MemoryStream();
+                await model.Foto.CopyToAsync(ms);
+                usuario.FotoURL = Convert.ToBase64String(ms.ToArray());
             }
 
-            // --- SAVE LIMPO ---
-            _context.SaveChanges();
+            await _context.SaveChangesAsync();
 
             TempData["Sucesso"] = "Perfil atualizado com sucesso!";
             return RedirectToAction("Index");
         }
-
     }
 }

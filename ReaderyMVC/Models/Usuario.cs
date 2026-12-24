@@ -12,7 +12,8 @@ public partial class Usuario
 
     public string Email { get; set; } = null!;
 
-    public byte[] SenhaHash { get; set; } = null!;
+    public string? SenhaHash { get; set; } = null!;
+    public byte[]? SenhaHashLegado { get; set; }
 
     [Column(TypeName = "nvarchar(MAX)")]
     public string? FotoURL { get; set; }
