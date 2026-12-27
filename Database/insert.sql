@@ -4,9 +4,8 @@
   Não insere usuários nem hashes de senha de exemplo: usuários devem ser
   criados pelo fluxo de cadastro da aplicação.
 */
-SET XACT_ABORT ON;
-GO
-BEGIN TRANSACTION;
+
+USE ReaderyDb
 GO
 
 /* Editoras */

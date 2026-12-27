@@ -34,12 +34,6 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<Usuario> Usuarios { get; set; }
 
-    public DbSet<TokenRedefinicaoSenha> TokensRedefinicaoSenha =>
-    Set<TokenRedefinicaoSenha>();
-
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-        => optionsBuilder.UseSqlServer("Name=ConnectionStrings:ConexaoPadrao");
-
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Autor>(entity =>
@@ -60,6 +54,8 @@ public partial class AppDbContext : DbContext
             entity.HasKey(e => e.IdAvaliacao).HasName("PK__Avaliaca__78C432D88E114628");
 
             entity.ToTable("Avaliacao");
+
+            entity.HasIndex(e => new { e.UsuarioId, e.LivroId }).IsUnique();
 
             entity.Property(e => e.DataAvaliacao).HasPrecision(0);
 
@@ -103,6 +99,8 @@ public partial class AppDbContext : DbContext
             entity.HasKey(e => e.IdEstante).HasName("PK__Estante__B0D80B0121063CC0");
 
             entity.ToTable("Estante");
+
+            entity.HasIndex(e => new { e.UsuarioId, e.LivroId }).IsUnique();
 
             entity.HasOne(d => d.Livro).WithMany(p => p.Estantes)
                 .HasForeignKey(d => d.LivroId)
@@ -156,7 +154,7 @@ public partial class AppDbContext : DbContext
 
             entity.ToTable("Livro");
 
-            entity.Property(e => e.CapaURL).HasMaxLength(500);
+            entity.Property(e => e.CapaURL).HasColumnType("varbinary(max)");
 
             entity.Property(e => e.Titulo).HasMaxLength(150);
 
@@ -213,7 +211,7 @@ public partial class AppDbContext : DbContext
 
             entity.Property(e => e.DataCadastro).HasPrecision(0);
             entity.Property(e => e.Email).HasMaxLength(150);
-            entity.Property(e => e.FotoURL).HasMaxLength(500);
+            entity.Property(e => e.FotoURL).HasColumnType("nvarchar(max)");
             entity.Property(e => e.Nome).HasMaxLength(100);
             entity.Property(e => e.SenhaHash).HasMaxLength(500);
             entity.Property(e => e.SenhaHashLegado).HasMaxLength(32);

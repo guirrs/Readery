@@ -14,7 +14,7 @@ namespace ReaderyMVC
 
         public int IdAvaliacao { get; set; }
 
-        public byte Nota { get; set; }
+        public int Nota { get; set; }
 
         public DateTime DataAvaliacao { get; set; }
 

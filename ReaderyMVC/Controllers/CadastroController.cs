@@ -1,4 +1,5 @@
-using System.Security.Claims;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ReaderyMVC.Models;
@@ -13,11 +14,16 @@ namespace ReaderyMVC.Controllers
     {
         private readonly IPasswordHasher<Usuario> _passwordHasher;
         private readonly AppDbContext _context;
+        private readonly ILogger<CadastroController> _logger;
 
-        public CadastroController(AppDbContext context, IPasswordHasher<Usuario> passwordHasher)
+        public CadastroController(
+            AppDbContext context,
+            IPasswordHasher<Usuario> passwordHasher,
+            ILogger<CadastroController> logger)
         {
             _context = context;
             _passwordHasher = passwordHasher;
+            _logger = logger;
         }
 
         public IActionResult Index()
@@ -29,11 +35,23 @@ namespace ReaderyMVC.Controllers
         //* Dados do usuario
         public async Task<IActionResult> Criar(string nome, string email, string senha)
         {
-            if (string.IsNullOrWhiteSpace(senha) || string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(nome))
+            if (string.IsNullOrWhiteSpace(senha) ||
+                string.IsNullOrWhiteSpace(email) ||
+                string.IsNullOrWhiteSpace(nome))
             {
                 ViewBag.Erro = "Preencha todos os campos";
                 return View("Index");
             }
+
+            nome = nome.Trim();
+            email = email.Trim().ToLowerInvariant();
+
+            if (!new EmailAddressAttribute().IsValid(email) || await _context.Usuarios.AnyAsync(u => u.Email == email))
+            {
+                ViewBag.Erro = "E-mail inválido ou já cadastrado.";
+                return View("Index");
+            }
+
 
             if (senha.Length < 8)
             {
@@ -41,12 +59,7 @@ namespace ReaderyMVC.Controllers
                 return View("Index");
             }
 
-            //* Mudando a senha para string por conta do login da Google
-            byte[] senhaBytes = HashService.GerarHashBytes(senha);
-
-            //? -3 por conta do local da nuvem
-            var data = DateTime.Now;
-            data.AddHours(-3);
+            var data = DateTime.UtcNow;
 
             Usuario usuario = new Usuario
             {
@@ -60,19 +73,30 @@ namespace ReaderyMVC.Controllers
             usuario.SenhaHash = _passwordHasher.HashPassword(usuario, senha);
 
             _context.Usuarios.Add(usuario);
-            await _context.SaveChangesAsync();
+            try
+            {
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateException ex) when (
+                ex.GetBaseException() is SqlException sqlException &&
+                (sqlException.Number == 2601 || sqlException.Number == 2627))
+            {
+                ViewBag.Erro = "E-mail inválido ou já cadastrado.";
+                return View("Index");
+            }
 
             //* Envio do email
 
             EmailService emailService = new EmailService(email);
 
-            var user = await _context.Usuarios.FirstOrDefaultAsync(u => u.Email == email);
-            if (user == null)
+            try
             {
-                return View("Index");
+                await emailService.EnviarEmail();
             }
-
-            emailService.EnviarEmail();
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Falha ao enviar o e-mail de boas-vindas.");
+            }
 
             return RedirectToAction("Index", "Home");
         }

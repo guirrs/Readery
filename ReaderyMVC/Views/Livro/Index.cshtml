@@ -24,6 +24,11 @@
 
 <body>
 
+    @if (TempData["Erro"] is string erro)
+    {
+        <p role="alert" class="mensagem-erro">@erro</p>
+    }
+
     <!-------------------------------- Overlay -------------------------------->
     <div class="modal-overlay" id="modal-overlay"></div>
     <!-------------------------------- FIM -------------------------------->
@@ -174,26 +179,12 @@
                         </div>
                         <div class="genero2">
                             <label for="genero" class="genero-livro2">Gênero:</label><br>
-                            <select id="genero" name="genero">
-                                <option value="Autoajuda">Autoajuda</option>
-                                <option value="Biografia">Biografia</option>
-                                <option value="Clássico">Clássico</option>
-                                <option value="Desenvolvimento Pessoal">Desenvolvimento Pessoal</option>
-                                <option value="Distopia">Distopia</option>
-                                <option value="Fantasia">Fantasia</option>
-                                <option value="Ficção Científica">Ficção Científica</option>
-                                <option value="Histórico">Histórico</option>
-                                <option value="Horror">Horror</option>
-                                <option value="Literatura Brasileira">Literatura Brasileira</option>
-                                <option value="Literatura Juvenil">Literatura Juvenil</option>
-                                <option value="Mistério">Mistério</option>
-                                <option value="Não Ficção">Não Ficção</option>
-                                <option value="Policial">Policial</option>
-                                <option value="Realismo Mágico">Realismo Mágico</option>
-                                <option value="Romance">Romance</option>
-                                <option value="Suspense">Suspense</option>
-                                <option value="Terror">Terror</option>
-                                <option value="Thriller">Thriller</option>
+                            <select id="genero" name="generoId" required>
+                                <option value="">Selecione um gênero</option>
+                                @foreach (var generoDisponivel in Model.GenerosDisponiveis)
+                                {
+                                    <option value="@generoDisponivel.IdGenero">@generoDisponivel.NomeGenero</option>
+                                }
                             </select>
                         </div>
                         <div class="sinopse2">
@@ -231,13 +222,10 @@
                     <div class="filtros">
                         <select id="filtro-genero">
                             <option value="todos">Todos</option>
-                            <option value="poesia">Poesia</option>
-                            <option value="horror">Horror</option>
-                            <option value="romance">Românce</option>
-                            <option value="religiao">Religião</option>
-                            <option value="fantasia">Fantasia</option>
-                            <option value="aventura">Aventura</option>
-                            <option value="suspense">Suspense</option>
+                            @foreach (var generoDisponivel in Model.GenerosDisponiveis)
+                            {
+                                <option value="@generoDisponivel.NomeGenero">@generoDisponivel.NomeGenero</option>
+                            }
                         </select>
                     </div>
                 </div>
@@ -258,22 +246,14 @@
         <section class="secao-modal-cards">
             @foreach (var estantelivro in Model.Estantes)
             {
-                var capaSrc = (estantelivro.Livro.CapaURL != null) 
-                  ? $"data:image/*;base64,{Convert.ToBase64String(estantelivro.Livro.CapaURL)}"
-                  : "~/assets/img/sem-foto.png";
-                  
-                var avaliacaoNota = Model.Avaliacaos.FirstOrDefault(a => a.LivroId == estantelivro.Livro.IdLivro && a.UsuarioId == estantelivro.UsuarioId);
-                var nota = 0;
+                var capaSrc = (estantelivro.Livro.CapaURL != null)
+                    ? $"data:image/*;base64,{Convert.ToBase64String(estantelivro.Livro.CapaURL)}"
+                    : Url.Content("~/assets/img/sem-foto.png");
 
-
-                if (avaliacaoNota == null)
-                {
-                    nota = 0;
-                }
-                else
-                {
-                    nota = avaliacaoNota.Nota;
-                }
+                var avaliacaoNota = Model.Avaliacaos.FirstOrDefault(a =>
+                    a.LivroId == estantelivro.Livro.IdLivro &&
+                    a.UsuarioId == estantelivro.UsuarioId);
+                var nota = avaliacaoNota?.Nota ?? 0;
 
                 <dialog class="modal-exclui-livro modal-detalhe-exclui-@estantelivro.IdEstante">
                     <div class="alinhamento-botoes-modal-excluir">
@@ -370,7 +350,9 @@
                             </div>
                             <div class="botoes-exclui-edita-modal">
                                 <div>
-                                    <button type="button" class="editar"><a href="~/Livro/Editar/@estantelivro.IdEstante" title="Editar">Editar</a></button>
+                                    <button type="button" class="editar" data-editar-id="@estantelivro.IdEstante">
+                                        Editar
+                                    </button>
                                 </div>
                                 <div>
                                     <form asp-controller="Livro" asp-action="Excluir" method="post">
@@ -383,28 +365,68 @@
                         </div>
                     </div>
 
-                </dialog>
-            }
-        </section>
+                    <form asp-controller="Livro" asp-action="Editar" method="post"
+                        class="form-edicao-livro" data-edicao-id="@estantelivro.IdEstante">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="IdEstante" value="@estantelivro.IdEstante">
+                        <input type="hidden" name="IdLivro" value="@estantelivro.LivroId">
+                        <input type="hidden" name="IdAvaliacao" value="@(avaliacaoNota?.IdAvaliacao ?? 0)">
+                        <input type="hidden" name="DataAvaliacao"
+                            value="@(avaliacaoNota?.DataAvaliacao.ToString("O") ?? DateTime.UtcNow.ToString("O"))">
 
-        <section class="secao-livros">
-            @foreach (var estantelivro in Model.Estantes)
-            {
-                var capaSrc = (estantelivro.Livro.CapaURL != null) 
-                  ? $"data:image/*;base64,{Convert.ToBase64String(estantelivro.Livro.CapaURL)}"
-                  : "~/assets/img/sem-foto.png";
+                        <div class="campos-edicao-livro">
+                            <label for="pagina-@estantelivro.IdEstante">Página atual</label>
+                            <input id="pagina-@estantelivro.IdEstante" type="number" min="0"
+                                name="PaginaAtual" value="@estantelivro.PaginaAtual">
+
+                            <label for="status-@estantelivro.IdEstante">Estado de leitura</label>
+                            <select id="status-@estantelivro.IdEstante" name="IdStatus">
+                                @foreach (var estado in Model.EstadosDisponiveis)
+                                {
+                                    <option value="@estado.IdStatus"
+                                        selected="@(estado.IdStatus == estantelivro.StatusId ? "selected" : null)">
+                                        @estado.Estado
+                                    </option>
+                                }
+                            </select>
+
+                            <label for="nota-@estantelivro.IdEstante">Nota</label>
+                            <input id="nota-@estantelivro.IdEstante" type="number" min="0" max="5"
+                                name="Nota" value="@nota">
+
+                            <label for="comentario-@estantelivro.IdEstante">Comentário</label>
+                            <textarea id="comentario-@estantelivro.IdEstante" name="Comentario"
+                                rows="3">@(avaliacaoNota?.Comentario ?? "")</textarea>
+                        </div>
+
+                        <div class="acoes-edicao-livro">
+                            <button type="submit" class="editar">Salvar alterações</button>
+                            <button type="button" class="fechar-edicao-livro"
+                                data-edicao-id="@estantelivro.IdEstante">
+                                Cancelar edição
+                            </button>
+                        </div>
+                    </form>
+
+                </dialog>
 
                 <div class="espaco-card">
-
                     <div class="card-dentro">
-                        <button class="abrir-modal-detalhe" data-modal-id="@estantelivro.IdEstante">
-                            <img src="@capaSrc" class="img-card"></button>
+                        <button type="button" class="abrir-modal-detalhe"
+                            data-modal-id="@estantelivro.IdEstante">
+                            <img src="@capaSrc" class="img-card" alt="Capa de @estantelivro.Livro.Titulo">
+                        </button>
                         <div class="textos">
                             <p>@estantelivro.Livro.Titulo</p>
                         </div>
+                        <span class="livro-na-estante">Na sua estante</span>
                     </div>
-
                 </div>
+            }
+
+            @if (!Model.Estantes.Any())
+            {
+                <p class="catalogo-vazio">Sua estante está vazia. Adicione um livro para ele aparecer aqui.</p>
             }
         </section>
         <img src="~/assets/img/divinacomedia.png" alt="" class="img-card2">

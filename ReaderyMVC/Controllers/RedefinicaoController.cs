@@ -31,13 +31,13 @@ namespace ReaderyMVC.Controllers
 
             if(usuario == null)
             {
-                ViewBag.Erro = "Se a conta existir, enviaremos instruções para redefinir a senha.";
+                ViewBag.Sucesso = "Se a conta existir, enviaremos instruções para redefinir a senha.";
                 return View("Index");
             }
 
             if(usuario != null)
             {
-                ViewBag.Sucesso = "E-mail enviado.";
+                ViewBag.Sucesso = "Se a conta existir, enviaremos instruções para redefinir a senha.";
                 return View("Index");
             }
             

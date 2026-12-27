@@ -34,5 +34,9 @@ namespace ReaderyMVC
         public List<Estante> Estantes { get; set; } = new List<Estante>();
 
         public List<Livro> Livros { get; set; } = new List<Livro>();
+
+        public List<Genero> GenerosDisponiveis { get; set; } = new List<Genero>();
+
+        public List<EstadoLeitura> EstadosDisponiveis { get; set; } = new List<EstadoLeitura>();
     }
 }

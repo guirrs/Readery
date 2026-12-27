@@ -59,7 +59,15 @@ namespace ReaderyMVC.Controllers
                 Estantes = await estanteCompleta
                     .Where(e => e.UsuarioId == usuarioId)
                     .ToListAsync(),
-                Avaliacaos = await avaliacaousuario.ToListAsync(),
+                Avaliacaos = await avaliacaousuario
+                    .Where(a => a.UsuarioId == usuarioId)
+                    .ToListAsync(),
+                GenerosDisponiveis = await _context.Generos
+                    .OrderBy(g => g.NomeGenero)
+                    .ToListAsync(),
+                EstadosDisponiveis = await _context.EstadoLeituras
+                    .OrderBy(e => e.IdStatus)
+                    .ToListAsync(),
                 BuscaCard = buscacard,
                 Busca = busca
             };
@@ -68,7 +76,9 @@ namespace ReaderyMVC.Controllers
         }
 
         [HttpPost]
-        public async Task<IActionResult> Criar(string titulo, string autor, string genero, string sinopse, int numpaginas, IFormFile capaurl)
+        [RequestSizeLimit(7 * 1024 * 1024)]
+        [RequestFormLimits(MultipartBodyLengthLimit = 7 * 1024 * 1024)]
+        public async Task<IActionResult> Criar(string titulo, string autor, int generoId, string sinopse, int numpaginas, IFormFile capaurl)
         {
             var usuarioId = HttpContext.Session.GetInt32("UsuarioId");
             if (usuarioId is null)
@@ -76,17 +86,17 @@ namespace ReaderyMVC.Controllers
 
             if (string.IsNullOrWhiteSpace(titulo) ||
                 string.IsNullOrWhiteSpace(autor) ||
-                string.IsNullOrWhiteSpace(genero) ||
+                generoId <= 0 ||
                 string.IsNullOrWhiteSpace(sinopse))
             {
-                ViewBag.Erro = "Preencha todos os campos.";
-                return View("Index");
+                TempData["Erro"] = "Preencha todos os campos.";
+                return RedirectToAction(nameof(Index));
             }
 
             if (numpaginas <= 0)
             {
-                ViewBag.Erro = "O número de páginas deve ser maior que zero.";
-                return View("Index");
+                TempData["Erro"] = "O número de páginas deve ser maior que zero.";
+                return RedirectToAction(nameof(Index));
             }
 
             var usuario = await _context.Usuarios.FindAsync(usuarioId.Value);
@@ -103,41 +113,30 @@ namespace ReaderyMVC.Controllers
             }
 
             var generoRegistro = await _context.Generos
-                .FirstOrDefaultAsync(g => g.NomeGenero == genero);
+                .FirstOrDefaultAsync(g => g.IdGenero == generoId);
 
             if (generoRegistro is null)
             {
-                ViewBag.Erro = "Gênero não encontrado.";
-                return View("Index");
+                TempData["Erro"] = "Gênero não encontrado.";
+                return RedirectToAction(nameof(Index));
             }
 
             byte[]? capaBytes = null;
 
             if (capaurl is { Length: > 0 })
             {
-                const long limiteBytes = 5 * 1024 * 1024;
+                capaBytes = await ValidadorImagem.ValidarEConverterAsync(
+                    capaurl,
+                    5 * 1024 * 1024);
 
-                if (capaurl.Length > limiteBytes)
+                if (capaBytes is null)
                 {
-                    ViewBag.Erro = "A imagem deve ter no máximo 5 MB.";
-                    return View("Index");
-                }
-
-                const long limiteCapa = 5 * 1024 * 1024; // 5 MB
-
-                if (capaurl is not null && capaurl.Length > 0)
-                {
-                    if (!await ValidadorImagem.EhImagemValida(capaurl, limiteCapa))
-                    {
-                        ViewBag.Erro = "Envie uma imagem PNG ou JPEG válida, de até 5 MB.";
-                        return View("Index");
-                    }
-
-                    using var ms = new MemoryStream();
-                    await capaurl.CopyToAsync(ms);
-                    capaBytes = ms.ToArray();
+                    TempData["Erro"] = "Envie uma imagem PNG ou JPEG válida, de até 5 MB.";
+                    return RedirectToAction(nameof(Index));
                 }
             }
+
+            
 
             var livro = new Livro
             {
@@ -172,11 +171,19 @@ namespace ReaderyMVC.Controllers
                 .FirstOrDefaultAsync(u => u.IdUsuario == usuarioId);
 
             var idlivro = await _context.Livros
-                .FirstOrDefaultAsync(u => u.IdLivro == livroid);
+                .FirstOrDefaultAsync(l => l.IdLivro == livroid &&
+                    (l.UsuarioId == null || l.UsuarioId == usuarioId));
 
             if (usuario == null || idlivro == null)
             {
                 return NotFound();
+            }
+
+            var jaEstaNaEstante = await _context.Estantes
+                .AnyAsync(e => e.UsuarioId == usuarioId && e.LivroId == livroid);
+            if (jaEstaNaEstante)
+            {
+                return RedirectToAction(nameof(Index));
             }
 
             Estante estante = new Estante
@@ -195,7 +202,12 @@ namespace ReaderyMVC.Controllers
             };
 
             _context.Estantes.Add(estante);
-            _context.Avaliacaos.Add(avaliacao);
+            var avaliacaoExistente = await _context.Avaliacaos
+                .AnyAsync(a => a.UsuarioId == usuarioId && a.LivroId == livroid);
+            if (!avaliacaoExistente)
+            {
+                _context.Avaliacaos.Add(avaliacao);
+            }
             await _context.SaveChangesAsync();
 
             return RedirectToAction("Index");
@@ -239,16 +251,28 @@ namespace ReaderyMVC.Controllers
                 return NotFound();
             }
 
+            var possuiDadosDeOutroUsuario =
+                await _context.Estantes.AnyAsync(e =>
+                    e.LivroId == livroId && e.UsuarioId != usuarioId) ||
+                await _context.Avaliacaos.AnyAsync(a =>
+                    a.LivroId == livroId && a.UsuarioId != usuarioId);
+
+            if (possuiDadosDeOutroUsuario)
+            {
+                TempData["Erro"] = "Não é possível excluir este livro enquanto houver dados de outros usuários associados.";
+                return RedirectToAction(nameof(Index));
+            }
+
             livroParaExcluir.Autors.Clear();
             livroParaExcluir.Generos.Clear();
 
             var avaliacoes = await _context.Avaliacaos
-                .Where(a => a.LivroId == livroId)
+                .Where(a => a.LivroId == livroId && a.UsuarioId == usuarioId)
                 .ToListAsync();
             _context.Avaliacaos.RemoveRange(avaliacoes);
 
             var estantes = await _context.Estantes
-                .Where(e => e.LivroId == livroId)
+                .Where(e => e.LivroId == livroId && e.UsuarioId == usuarioId)
                 .ToListAsync();
             _context.Estantes.RemoveRange(estantes);
 
@@ -323,7 +347,34 @@ namespace ReaderyMVC.Controllers
             }
 
             var avaliacao = await _context.Avaliacaos
-                .FirstOrDefaultAsync(a => a.LivroId == livrosEstante.LivroId);
+                .FirstOrDefaultAsync(a =>
+                    a.LivroId == livrosEstante.LivroId &&
+                    a.UsuarioId == usuarioId);
+
+            var statusValido = await _context.EstadoLeituras
+                .AnyAsync(s => s.IdStatus == vm.IdStatus);
+
+            if (!statusValido)
+                ModelState.AddModelError(nameof(vm.IdStatus), "Estado inválido.");
+
+            if (vm.Comentario?.Length > 3000)
+                ModelState.AddModelError(nameof(vm.Comentario), "Comentário muito longo.");
+
+            if (vm.PaginaAtual is < 0)
+                ModelState.AddModelError(nameof(vm.PaginaAtual), "Página inválida.");
+
+            if (vm.Nota is < 0 or > 5)
+                ModelState.AddModelError(nameof(vm.Nota), "A nota deve estar entre 0 e 5.");
+
+            if (livrosEstante.Livro.NumPaginas is int totalPaginas &&
+                vm.PaginaAtual is int pagina && pagina > totalPaginas)
+            {
+                ModelState.AddModelError(nameof(vm.PaginaAtual),
+                    "A página atual não pode ultrapassar o total do livro.");
+            }
+
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
 
             livrosEstante.PaginaAtual = vm.PaginaAtual;
             livrosEstante.StatusId = vm.IdStatus;
@@ -332,7 +383,7 @@ namespace ReaderyMVC.Controllers
             {
                 avaliacao.Nota = vm.Nota;
                 avaliacao.Comentario = vm.Comentario;
-                avaliacao.DataAvaliacao = vm.DataAvaliacao;
+                avaliacao.DataAvaliacao = DateTime.UtcNow;
             }
 
             await _context.SaveChangesAsync();
@@ -341,6 +392,8 @@ namespace ReaderyMVC.Controllers
         }
 
         [HttpPost]
+        [RequestSizeLimit(7 * 1024 * 1024)]
+        [RequestFormLimits(MultipartBodyLengthLimit = 7 * 1024 * 1024)]
         public async Task<IActionResult> EditarFoto(IFormFile capafile, int IdLivro)
         {
             int? usuarioId = HttpContext.Session.GetInt32("UsuarioId");
@@ -361,9 +414,11 @@ namespace ReaderyMVC.Controllers
             var estante = await _context.Estantes
                 .FirstOrDefaultAsync(e => e.LivroId == IdLivro && e.UsuarioId == usuarioId);
 
-            const long limiteCapa = 5 * 1024 * 1024; // 5 MB
+            var capaBytes = await ValidadorImagem.ValidarEConverterAsync(
+                capafile,
+                5 * 1024 * 1024);
 
-            if (capafile is null || capafile.Length == 0 || !await ValidadorImagem.EhImagemValida(capafile, limiteCapa))
+            if (capaBytes is null)
             {
                 TempData["Erro"] = "Envie uma imagem PNG ou JPEG válida, de até 5 MB.";
 
@@ -375,9 +430,7 @@ namespace ReaderyMVC.Controllers
                 return RedirectToAction("Index");
             }
 
-            using var ms = new MemoryStream();
-            await capafile.CopyToAsync(ms);
-            livro.CapaURL = ms.ToArray();
+            livro.CapaURL = capaBytes;
 
             await _context.SaveChangesAsync();
 
@@ -419,6 +472,8 @@ namespace ReaderyMVC.Controllers
         }
 
         [HttpPost]
+        [RequestSizeLimit(3 * 1024 * 1024)]
+        [RequestFormLimits(MultipartBodyLengthLimit = 3 * 1024 * 1024)]
         public async Task<IActionResult> AtualizarPerfil(PerfilViewModel model)
         {
             int? usuarioId = HttpContext.Session.GetInt32("UsuarioId");
@@ -444,7 +499,11 @@ namespace ReaderyMVC.Controllers
 
             if (model.Foto is not null && model.Foto.Length > 0)
             {
-                if (!await ValidadorImagem.EhImagemValida(model.Foto, limiteFoto))
+                var fotoBytes = await ValidadorImagem.ValidarEConverterAsync(
+                    model.Foto,
+                    limiteFoto);
+
+                if (fotoBytes is null)
                 {
                     ModelState.AddModelError(
                         "Foto",
@@ -453,9 +512,7 @@ namespace ReaderyMVC.Controllers
                     return BadRequest(ModelState);
                 }
 
-                using var ms = new MemoryStream();
-                await model.Foto.CopyToAsync(ms);
-                usuario.FotoURL = Convert.ToBase64String(ms.ToArray());
+                usuario.FotoURL = $"data:image/png;base64,{Convert.ToBase64String(fotoBytes)}";
             }
 
             await _context.SaveChangesAsync();

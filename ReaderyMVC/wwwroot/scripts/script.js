@@ -41,6 +41,8 @@ function abrirModalExcluirCatalogo(livroId, estanteId) {
 document.addEventListener('DOMContentLoaded', function(){
     const botoesAbrir = document.querySelectorAll('.abrir-modal-detalhe');
     const botoesFecharDetalhe = document.querySelectorAll('.fechar-modal-detalhe');
+    const botoesEditar = document.querySelectorAll('[data-editar-id]');
+    const botoesCancelarEdicao = document.querySelectorAll('.fechar-edicao-livro');
     const botaoFechaModalExcluir = document.querySelectorAll('.botao-fecha-modal-exclui');
     const botaoFechaModalCatalogo = document.querySelectorAll('.botao-fecha-modal-catalogo');
 
@@ -68,6 +70,35 @@ document.addEventListener('DOMContentLoaded', function(){
             }
         })
     })
+
+    botoesEditar.forEach(function(botao){
+        if (!botao.classList.contains('editar')) return;
+
+        botao.addEventListener('click', function(){
+            const estanteId = botao.getAttribute('data-editar-id');
+            const formulario = document.querySelector(
+                `.form-edicao-livro[data-edicao-id="${estanteId}"]`
+            );
+
+            if (formulario) {
+                formulario.classList.add('aberto');
+                formulario.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        });
+    });
+
+    botoesCancelarEdicao.forEach(function(botao){
+        botao.addEventListener('click', function(){
+            const estanteId = botao.getAttribute('data-edicao-id');
+            const formulario = document.querySelector(
+                `.form-edicao-livro[data-edicao-id="${estanteId}"]`
+            );
+
+            if (formulario) {
+                formulario.classList.remove('aberto');
+            }
+        });
+    });
 
     botaoFechaModalExcluir.forEach(function(botaofechar){
         botaofechar.addEventListener('click', function(e){

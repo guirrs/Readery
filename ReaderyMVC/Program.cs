@@ -4,11 +4,20 @@ using Microsoft.EntityFrameworkCore;
 using ReaderyMVC.Data;
 using ReaderyMVC.Models;
 
-Env.Load();
-
 var builder = WebApplication.CreateBuilder(args);
 
-string connectionString = Environment.GetEnvironmentVariable("CONEXAOPADRAO");
+var caminhoEnv = Path.Combine(builder.Environment.ContentRootPath, ".env");
+if (File.Exists(caminhoEnv))
+{
+    Env.Load(caminhoEnv);
+}
+
+var connectionString = Environment.GetEnvironmentVariable("CONEXAOPADRAO");
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(
+        "A variável CONEXAOPADRAO não foi encontrada. Crie o arquivo .env na pasta do projeto.");
+}
 
 // Add services to the container.
 builder.Services.AddControllersWithViews(options =>
@@ -31,14 +40,20 @@ options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
 
 builder.Services.AddDbContext<ReaderyMVC.Data.AppDbContext>(options => options.UseSqlServer(connectionString));
 
-builder.Services.AddSession();
+builder.Services.AddDistributedMemoryCache();
+builder.Services.AddSession(options =>
+{
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.IdleTimeout = TimeSpan.FromMinutes(30);
+});
 
 builder.Services.AddScoped<
     Microsoft.AspNetCore.Identity.IPasswordHasher<Usuario>,
     Microsoft.AspNetCore.Identity.PasswordHasher<Usuario>>();
 
 var app = builder.Build();
-app.UseSession();
 
 
 // Configure the HTTP request pipeline.
@@ -51,6 +66,7 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseRouting();
+app.UseSession();
 app.UseRateLimiter();
 
 app.UseAuthorization();

@@ -82,8 +82,6 @@ const token = document.querySelector(
     '.form-edicao-perfil input[name="__RequestVerificationToken"]'
 ).value;
 
-formData.append('__RequestVerificationToken', token);
-
 /**
  * GET: Carrega dados do perfil (Nome, Genero, Descricao, FotoURL) do C#
  * Rota: LivroController.BuscarPerfil
@@ -151,6 +149,13 @@ btnSalvarMudancas.addEventListener('click', (event) => {
     event.preventDefault();
 
     const formData = new FormData();
+    const token = document.querySelector(
+        '.form-edicao-perfil input[name="__RequestVerificationToken"]'
+    )?.value;
+
+    if (!token) {
+        throw new Error('Token antiforgery não encontrado.');
+    }
 
     // Anexa dados de texto (Tem que bater com os 'Names' do PerfilViewModel no C#)
     formData.append('Nome', nomeInput.value);
@@ -164,6 +169,8 @@ btnSalvarMudancas.addEventListener('click', (event) => {
     if (fotoFile) {
         formData.append('Foto', fotoFile);
     }
+
+    formData.append('__RequestVerificationToken', token);
 
     fetch(`${URL_BASE}/AtualizarPerfil`, {
         method: 'POST',

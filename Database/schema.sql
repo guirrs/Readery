@@ -1,12 +1,17 @@
-/*
-  Readery - esquema inicial para SQL Server
-  Baseado em ReaderyMVC/Models e Data/AppDbContext.cs.
-  Revise as observações de compatibilidade antes de executar em produção.
-*/
-SET XACT_ABORT ON;
+USE master;
 GO
 
-BEGIN TRANSACTION;
+IF EXISTS (SELECT name FROM sys.databases WHERE name = N'ReaderyDb')
+BEGIN
+    ALTER DATABASE ReaderyDb SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+    DROP DATABASE ReaderyDb;
+END
+GO
+
+CREATE DATABASE ReaderyDb
+GO
+
+USE ReaderyDb
 GO
 
 CREATE TABLE dbo.Usuario (
@@ -61,7 +66,7 @@ CREATE TABLE dbo.Livro (
     Titulo NVARCHAR(150) NOT NULL,
     Sinopse NVARCHAR(MAX) NULL,
     NumPaginas INT NULL,
-    CapaURL VARBINARY(500) NULL,
+    CapaURL VARBINARY(MAX) NULL,
     EditoraId INT NOT NULL,
     UsuarioId INT NULL,
     CONSTRAINT PK_Livro PRIMARY KEY (IdLivro),
@@ -152,7 +157,7 @@ CREATE TABLE dbo.TokenRedefinicaoSenha
 
 CREATE UNIQUE INDEX UX_TokenRedefinicaoSenha_TokenHash
     ON dbo.TokenRedefinicaoSenha(TokenHash);
-
+GO
 /*
   O AppDbContext declara que Usuario possui o trigger trg_LogUsuario.
   Este exemplo registra INSERTs. Se houver um trigger existente com outra
@@ -169,7 +174,4 @@ BEGIN
     SELECT i.IdUsuario, i.Nome, SYSUTCDATETIME()
     FROM inserted AS i;
 END;
-GO
-
-COMMIT TRANSACTION;
 GO
